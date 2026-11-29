@@ -97,7 +97,7 @@ a{color:#39d0ff}a:hover{color:#8eeaff}
 .jv-resp{width:100%;max-width:680px;text-align:center;min-height:52px;padding:4px 0 8px}
 .jv-heard{color:var(--amber);font-size:10px;min-height:14px}
 .jv-say{margin:4px 0 0;font-size:12px;line-height:1.5;color:var(--c2);text-transform:none;letter-spacing:.06em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.jv-ctrl{display:flex;gap:8px;width:100%;max-width:680px;margin-bottom:10px}
+.jv-ctrl{display:flex;gap:8px;width:100%;max-width:760px;margin-bottom:10px}
 .jv-ctrl input{flex:1;min-width:0;height:34px;box-sizing:border-box;padding:0 12px;background:rgba(2,14,28,.8);border:1px solid var(--line);color:var(--c2);font:inherit;letter-spacing:.1em;text-transform:none}
 .jv-ctrl input::placeholder{color:#5d93ad;text-transform:uppercase}
 .jv-ctrl input:focus{outline:none;border-color:var(--c);box-shadow:0 0 0 1px rgba(57,208,255,.3)}
@@ -241,7 +241,7 @@ a{color:#39d0ff}a:hover{color:#8eeaff}
     </div>
     <form class="jv-ctrl" onSubmit="{{onSubmit}}">
       <label for="jv-cmd" class="sr">Type a command</label>
-      <input id="jv-cmd" ref="{{setInput}}" type="text" autocomplete="off" placeholder="TRY: ADD LEAD · TASK DONE · MADE A SALE OF 200 · HELP">
+      <input id="jv-cmd" ref="{{setInput}}" type="{{inputType}}" autocomplete="off" placeholder="{{inputPlaceholder}}">
       <button type="submit" class="btn">SEND</button>
       <button type="button" class="btn {{micCls}}" onClick="{{onOrbClick}}" aria-label="Toggle microphone">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" style="stroke-width: 1.6"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>
@@ -253,7 +253,11 @@ a{color:#39d0ff}a:hover{color:#8eeaff}
       </button>
       <button type="button" class="btn" onClick="{{onBrief}}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" style="stroke-width: 1.6"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></svg>
-        MORNING BRIEF
+        BRIEF
+      </button>
+      <button type="button" class="btn {{brainCls}}" onClick="{{onBrain}}" aria-pressed="{{brainPressed}}" title="Connect JARVIS to Claude">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" style="stroke-width: 1.6"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V4.5A2.5 2.5 0 0 0 9 4zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"></path></svg>
+        {{brainLabel}}
       </button>
     </form>
   </main>
@@ -389,6 +393,15 @@ const JARVIS_DATA = {
   // Voice output
   settings: { voice: true, voiceRate: 1.0, voicePitch: 0.92 },
 
+  // CLAUDE BRAIN: real AI replies through the Claude API. Click BRAIN and
+  // paste an Anthropic API key (console.anthropic.com > API keys). The key
+  // stays in this browser only. Without a key JARVIS uses built-in commands.
+  brain: {
+    model: 'claude-opus-5-5',
+    effort: 'low',          // low = fast spoken replies; 'medium' or 'high' think harder
+    maxMessages: 60,        // start a fresh conversation (with a recap) past this many
+    sdk: 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm',
+  },
   // Background chatter in the log panels. mock:false silences it.
   sim: { mock: true, logEveryMs: 3400, diagEveryMs: 4300 },
 };
@@ -497,6 +510,58 @@ function jvUsageSummary() {
   return 'Claude ' + D.claudeUsage.plan.toLowerCase() + ' plan. ' + jvUsage().map((w) => w.label.toLowerCase().replace(' · ', ', ') + ': ' + w.used + ' percent used, ' + w.left + ' percent left, resets in ' + jvDurSpoken(w.ms) + '.').join(' ');
 }
 
+/* ---------- Claude brain ---------- */
+const JV_BRAIN_STORE = 'jarvis-brain-v1';
+function jvBrainLoad() {
+  const b = { key: '', on: true, notes: [], recap: [] };
+  try { const s = JSON.parse(localStorage.getItem(JV_BRAIN_STORE) || 'null'); if (s) Object.assign(b, s); } catch (e) {}
+  return b;
+}
+function jvBrainSave(b) { try { localStorage.setItem(JV_BRAIN_STORE, JSON.stringify(b)); } catch (e) {} }
+// Live dashboard state, sent with every message so Claude always sees current numbers.
+function jvSnapshot(notes) {
+  const c = jvCalc(), P = jvPlan(), o = D.objective, now = new Date();
+  return [
+    'Now: ' + now.toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    'Address the user as: ' + D.user.name,
+    'Business: ' + (D.company.name || 'not named yet') + ', day ' + c.day + ' of the build (started ' + D.company.startDate + ')',
+    'Objective (' + o.label.toLowerCase() + '): ' + jvMoney(o.current) + ' of ' + jvMoney(o.target) + ' (' + Math.round(c.pct) + '%), status ' + c.status + ', ' + c.daysLeft + ' days left, needs ' + jvMoney(c.perDay) + ' per day, ETA ' + jvEta(c),
+    'Pipeline: ' + D.business.map((b) => b.label.toLowerCase() + ' ' + b.value).join(', '),
+    'Launch plan, ' + P.doneN + ' of ' + P.total + ' tasks done: ' + P.phases.map((ph) => ph.name + ' ' + ph.done + '/' + ph.total).join(', ') + '. Active phase: ' + P.activeName,
+    'Next tasks: ' + (P.next.slice(0, 3).map((t, i) => (i + 1) + '. ' + t.text + ' (' + t.phase + ')').join(' ') || 'none, launch plan complete'),
+    'Claude usage, ' + D.claudeUsage.plan + ' plan: ' + jvUsage().map((w) => w.label + ' ' + w.used + '% used, resets in ' + jvDurSpoken(w.ms)).join('; '),
+    'Planned focus hours today: ' + D.today.focusHours,
+    'Saved notes: ' + (notes.length ? notes.map((n, i) => (i + 1) + '. ' + n).join(' ') : 'none'),
+  ].join('\n');
+}
+const JV_SYSTEM = `You are J.A.R.V.I.S., the voice assistant on the user's personal mission-control dashboard. The user is building a business from zero toward a first revenue target. The dashboard tracks revenue, leads, customers, a six-phase launch plan and how much of their Claude plan they have used.
+
+Your replies are read aloud by a text-to-speech voice and shown as one line under the orb, so answer in one to three short spoken sentences; a morning briefing can run to about eight. Write plain sentences only, with no markdown, lists, headings, emoji or links, and say numbers the way a person would. Speak like a calm, dry-witted British butler and address the user the way the dashboard state says.
+
+Each user turn starts with a <dashboard> block holding the live state at that moment. Trust it over anything said earlier in the conversation, and never invent numbers that are not in it.
+
+Use the tools to change the dashboard when the user reports something that happened (a sale, a new lead or customer, a finished task, a usage reading) or asks you to change it. Don't call a tool for a hypothetical or a question, and if an amount is unclear, ask a short question instead. After a tool runs, confirm what changed in one sentence. Use remember for things the user wants kept across sessions, such as people, decisions, preferences and ideas.
+
+When asked what to do, give concrete next steps grounded in their launch plan and pipeline. You can't browse the web, read their email or see their calendar yet; if asked, say so briefly.`;
+const jvTool = (name, description, properties) => ({
+  name, description, strict: true,
+  input_schema: { type: 'object', properties: properties || {}, required: Object.keys(properties || {}), additionalProperties: false },
+});
+const JV_TOOLS = [
+  jvTool('log_sale', 'Record revenue the user has actually received or closed. Adds to the objective counter.', { amount: { type: 'number', description: 'Amount in dollars, greater than zero' } }),
+  jvTool('add_leads', 'Add new potential customers to the pipeline.', { count: { type: 'integer', description: 'How many leads to add, usually 1' } }),
+  jvTool('add_customers', 'Add new paying customers.', { count: { type: 'integer', description: 'How many customers to add, usually 1' } }),
+  jvTool('complete_next_task', 'Mark the next unfinished launch-plan task as done.'),
+  jvTool('undo_last_task', 'Reopen the most recently completed launch-plan task.'),
+  jvTool('set_business_name', 'Set or change the business name shown on the dashboard.', { name: { type: 'string' } }),
+  jvTool('set_claude_usage', 'Update how much of a Claude plan usage window is used, from a reading the user gives.', {
+    window: { type: 'string', enum: ['session', 'weekly', 'fable'], description: 'session = 5-hour limit, weekly = weekly all models, fable = weekly Fable' },
+    percent_used: { type: 'integer', description: '0 to 100' },
+  }),
+  jvTool('remember', 'Save a short note that persists across sessions.', { note: { type: 'string' } }),
+  jvTool('forget', 'Delete a saved note by its number in the Saved notes list.', { note_number: { type: 'integer' } }),
+  jvTool('reset_dashboard', 'Wipe all progress back to day one. Only when the user explicitly asks to reset or wipe the dashboard.'),
+];
 const JV_TELEMETRY = [
   () => 'PIPELINE SYNC · ' + jvVal('leads') + ' LEADS · ' + jvVal('customers') + ' CUSTOMERS',
   () => 'MARKET SIGNAL SCAN COMPLETE',
@@ -525,12 +590,14 @@ class Component extends DCLogic {
     this.sessionId = 'JRV-' + jvHex(4) + '-' + jvHex(4);
     this.lid = 0;
     this.state = {
-      mode: 'idle', response: 'Booting systems...', heard: '', gate: false, vitalsReady: false, tick: 0,
+      mode: 'idle', response: 'Booting systems...', heard: '', gate: false, keyEntry: false, vitalsReady: false, tick: 0,
       telemetry: this.seed(JV_TELEMETRY, 'SYS'), diagnostics: this.seed(JV_DIAG, 'DIAG'),
     };
     this.energy = 0.3; this.amp = 0; this.kick = 0; this.voiceIn = false; this.rotY = 0;
     this.shown = D.objective.current; this.from = this.shown; this.tStart = 0; this.lastCurrent = this.shown;
     this.speakTok = 0;
+    this.brain = jvBrainLoad(); this.msgs = []; this.queue = Promise.resolve();
+    this.onBrain = () => this.toggleBrain();
     this.setRoot = (el) => { this.rootEl = el; };
     this.setClock = (el) => { this.clockEl = el; };
     this.setCs = (el) => { this.csEl = el; };
@@ -541,7 +608,7 @@ class Component extends DCLogic {
     this.setInput = (el) => { this.inputEl = el; };
     this.setGateBtn = (el) => { if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} } };
     this.onOrbClick = () => { this.state.mode === 'listening' ? this.stopListening() : this.startListening(); };
-    this.onBrief = () => this.morningBrief();
+    this.onBrief = () => (this.brainReady() ? this.handle('Give me my morning briefing.') : this.morningBrief());
     this.onAudio = () => this.setAudio(!D.settings.voice);
     this.onEngage = () => this.engage();
     this.onSubmit = (e) => {
@@ -721,13 +788,134 @@ class Component extends DCLogic {
 
   /* ---------- brain ---------- */
   handle(text) {
+    // API keys never reach the logs or the conversation
+    if (this.state.keyEntry || /^sk-ant-/i.test(text.trim())) return this.setKey(text.trim());
+    if (/\b(forget|remove|delete|clear)\b.*\bapi key\b/i.test(text)) return this.clearKey();
     this.log('telemetry', 'USER', text, 'user');
     this.setState({ mode: 'processing', heard: '> ' + text });
-    if (/brief|briefing|morning report/i.test(text)) { setTimeout(() => this.morningBrief(), 400); return; }
+    if (!this.brainReady() && /brief|briefing|morning report/i.test(text)) { setTimeout(() => this.morningBrief(), 400); return; }
     this.askAssistant(text).then((ans) => { this.log('telemetry', 'JRVS', ans, 'jrvs'); this.speak(ans); });
   }
-  // SWAP POINT: replace the body with a call to your own AI backend later.
-  askAssistant(text) { return new Promise((res) => setTimeout(() => res(this.reply(text)), 500)); }
+  askAssistant(text) {
+    if (!this.brainReady()) return new Promise((res) => setTimeout(() => res(this.reply(text)), 500));
+    // one request at a time, so the conversation stays in order
+    const run = () => { this.acted = false; return this.think(text).catch((e) => this.brainFailed(e, text)); };
+    return (this.queue = this.queue.then(run, run));
+  }
+
+  /* ---------- Claude brain ---------- */
+  brainReady() { return !!(this.brain.key && this.brain.on); }
+  toggleBrain() {
+    if (!this.brain.key) {
+      this.setState({ keyEntry: !this.state.keyEntry });
+      if (this.inputEl) { this.inputEl.value = ''; this.inputEl.focus(); }
+      return;
+    }
+    this.brain.on = !this.brain.on; jvBrainSave(this.brain); this.refresh();
+    this.log('diagnostics', 'BRAIN', this.brain.on ? 'CLAUDE LINK ONLINE' : 'CLAUDE LINK OFF · BASIC MODE', this.brain.on ? 'jrvs' : 'warn');
+    this.speak(this.brain.on ? 'Brain online, ' + D.user.name + '.' : 'Brain offline. Basic commands only.');
+  }
+  setKey(v) {
+    if (!v || /^cancel$/i.test(v)) { this.setState({ keyEntry: false }); return; }
+    if (!/^sk-ant-[\w-]{20,}$/.test(v)) { this.setState({ keyEntry: false }); this.speak('That does not look like an Anthropic API key. They start with s k dash ant.'); return; }
+    this.brain.key = v; this.brain.on = true; jvBrainSave(this.brain);
+    this.client = null; this.msgs = [];
+    this.setState({ keyEntry: false });
+    this.log('diagnostics', 'BRAIN', 'API KEY STORED (…' + v.slice(-4) + ') · CLAUDE LINK ONLINE', 'jrvs');
+    this.speak('Key stored. My brain is online, ' + D.user.name + '. Ask me anything.');
+  }
+  clearKey() {
+    this.brain.key = ''; jvBrainSave(this.brain); this.client = null; this.msgs = []; this.refresh();
+    this.log('diagnostics', 'BRAIN', 'API KEY REMOVED · BASIC MODE', 'warn');
+    this.speak('API key removed from this browser. Back to basic mode.');
+  }
+  loadSdk() {
+    if (!this.sdkP) this.sdkP = import(D.brain.sdk).then((m) => (this.sdk = m.default), (e) => { this.sdkP = null; throw e; });
+    return this.sdkP;
+  }
+  async think(text) {
+    const Anthropic = await this.loadSdk();
+    if (!this.client) this.client = new Anthropic({ apiKey: this.brain.key, dangerouslyAllowBrowser: true });
+    // The history is append-only (thinking blocks are tied to it). When it gets long,
+    // start over and carry a short text recap instead of trimming old turns.
+    if (this.msgs.length > D.brain.maxMessages) this.msgs = [];
+    let ctx = '';
+    if (!this.msgs.length && this.brain.recap.length) {
+      ctx = '<recent_conversation>\n' + this.brain.recap.map((r) => 'User: ' + r.u + '\nJARVIS: ' + r.a).join('\n') + '\n</recent_conversation>\n';
+    }
+    const start = this.msgs.length;
+    this.msgs.push({ role: 'user', content: [
+      { type: 'text', text: ctx + '<dashboard>\n' + jvSnapshot(this.brain.notes) + '\n</dashboard>' },
+      { type: 'text', text },
+    ] });
+    let said = '';
+    try {
+      for (let i = 0; i < 6; i++) {
+        const r = await this.client.beta.messages.create({
+          model: D.brain.model,
+          max_tokens: 16000,
+          system: JV_SYSTEM,
+          tools: JV_TOOLS,
+          messages: this.msgs,
+          output_config: { effort: D.brain.effort },
+          cache_control: { type: 'ephemeral' },
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+        });
+        if (r.stop_reason === 'refusal') { this.msgs.length = start; return 'I am afraid I cannot help with that one, ' + D.user.name + '.'; }
+        this.msgs.push({ role: 'assistant', content: r.content });
+        const t = r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
+        if (t) said = t;
+        if (r.stop_reason !== 'tool_use') break;
+        this.msgs.push({ role: 'user', content: r.content.filter((b) => b.type === 'tool_use').map((b) => this.runTool(b)) });
+      }
+    } catch (e) { this.msgs.length = start; throw e; }
+    said = said.replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim() || 'Done, ' + D.user.name + '.';
+    this.brain.recap = this.brain.recap.concat({ u: text, a: said }).slice(-8); jvBrainSave(this.brain);
+    return said;
+  }
+  runTool(b) {
+    const x = b.input || {}, n = (v) => Math.max(1, Math.round(Number(v) || 1));
+    let out, err = false;
+    this.acted = true;
+    switch (b.name) {
+      case 'log_sale': if (Number(x.amount) > 0) out = this.actSale(Number(x.amount)); else { out = 'Amount must be greater than zero.'; err = true; } break;
+      case 'add_leads': out = this.actLeads(n(x.count)); break;
+      case 'add_customers': out = this.actCustomers(n(x.count)); break;
+      case 'complete_next_task': out = this.completeNext(); break;
+      case 'undo_last_task': out = this.actUndo(); break;
+      case 'set_business_name': out = this.actName(String(x.name || '')); break;
+      case 'set_claude_usage': out = this.actUsage(x.window, x.percent_used); break;
+      case 'remember':
+        this.brain.notes = this.brain.notes.concat(String(x.note || '').slice(0, 300)).slice(-30); jvBrainSave(this.brain);
+        this.log('diagnostics', 'MEM', 'NOTE SAVED: ' + x.note, 'jrvs'); out = 'Saved as note ' + this.brain.notes.length + '.'; break;
+      case 'forget': {
+        const i = Number(x.note_number) - 1;
+        if (i >= 0 && i < this.brain.notes.length) { const gone = this.brain.notes.splice(i, 1)[0]; jvBrainSave(this.brain); out = 'Deleted note: ' + gone; }
+        else { out = 'There is no note with that number.'; err = true; }
+        break;
+      }
+      case 'reset_dashboard': out = this.actReset(); break;
+      default: out = 'Unknown tool.'; err = true;
+    }
+    this.log('telemetry', 'ACT', b.name.replace(/_/g, ' '), 'jrvs');
+    return { type: 'tool_result', tool_use_id: b.id, content: out, is_error: err };
+  }
+  brainFailed(e, text) {
+    const A = this.sdk; let why = 'SDK LOAD FAILED', auth = false;
+    if (A && e instanceof A.AuthenticationError) { why = 'API KEY REJECTED'; auth = true; }
+    else if (A && e instanceof A.PermissionDeniedError) why = 'ACCESS DENIED';
+    else if (A && e instanceof A.RateLimitError) why = 'RATE LIMITED';
+    else if (A && e instanceof A.APIConnectionError) why = 'NO CONNECTION';
+    else if (A && e instanceof A.APIError) why = 'API ERROR ' + (e.status || '');
+    else if (A) why = String((e && e.message) || e).slice(0, 60);
+    this.log('diagnostics', 'WARN', 'CLAUDE LINK · ' + why, 'warn');
+    try { console.warn('JARVIS brain error', e); } catch (x) {}
+    if (this.acted) return 'I made that change, but lost my link to Claude before I could confirm. Check the board.';
+    const basic = this.reply(text);
+    if (auth) return 'Claude rejected the API key. Say forget my API key, then click brain to enter a new one. ' + basic;
+    return 'My link to Claude is down, so this is basic mode. ' + basic;
+  }
   completeNext() {
     const before = jvPlan(), nx = before.next[0], n = D.user.name;
     if (!nx) return 'Every launch task is already complete, ' + n + '. Time to set a bigger target.';
@@ -739,55 +927,65 @@ class Component extends DCLogic {
     if (after.activeName !== before.activeName) msg += 'Phase ' + before.activeName.toLowerCase() + ' complete. Moving to ' + after.activeName.toLowerCase() + '. ';
     return msg + 'Next: ' + after.next[0].text + '.';
   }
+  actSale(amt) {
+    const n = D.user.name, first = D.objective.current === 0;
+    D.objective.current += amt; jvSave(); this.refresh();
+    this.log('telemetry', 'SALE', '+' + jvMoney(amt) + ' RECORDED', 'jrvs');
+    const c = jvCalc();
+    return 'Logged ' + jvMoney(amt) + '. ' + (first ? 'Your first revenue, ' + n + '. ' : '') + 'Total ' + jvMoney(D.objective.current) + ', ' + Math.round(c.pct) + ' percent of target.';
+  }
+  actLeads(k) {
+    jvMetric('leads').value += k; jvSave(); this.refresh();
+    const L = jvVal('leads'); return (k === 1 ? 'Lead logged. ' : k + ' leads logged. ') + L + ' in the pipeline.' + (L === 1 ? ' The first one is always the hardest.' : '');
+  }
+  actCustomers(k) {
+    jvMetric('customers').value += k; jvSave(); this.refresh();
+    const C = jvVal('customers'); return (k === 1 ? 'Customer logged. ' : k + ' customers logged. ') + 'That makes ' + C + '.' + (C === 1 ? ' Your first customer. Well done, ' + D.user.name + '.' : '');
+  }
+  actName(name) {
+    name = name.replace(/[.!?]+$/, '').trim().slice(0, 60);
+    if (!name) return 'No name given.';
+    D.company.name = name; jvSave(); this.refresh();
+    return 'Noted. ' + D.company.name + ' is now on the board. Let us build it, ' + D.user.name + '.';
+  }
+  actUsage(key, pct) {
+    pct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    const w = D.claudeUsage.windows.find((x) => x.key === key) || D.claudeUsage.windows[0];
+    w.used = pct; D.claudeUsage.syncedAt = new Date().toISOString(); jvSave(); this.refresh();
+    this.log('diagnostics', 'USAGE', w.label + ' SET TO ' + pct + '%', 'jrvs');
+    return w.label.toLowerCase().replace(' · ', ', ') + ' set to ' + pct + ' percent used, ' + (100 - pct) + ' percent left.';
+  }
+  actUndo() {
+    const id = D.launch.done.pop(); jvSave(); this.refresh();
+    return id ? 'Done. I reopened the last completed task.' : 'There is nothing to undo.';
+  }
+  actReset() {
+    try { localStorage.removeItem(JV_STORE); } catch (e) {}
+    D.objective.current = JV_DEFAULTS.objective.current;
+    D.business.forEach((b) => { const d = JV_DEFAULTS.business.find((x) => x.key === b.key); b.value = d ? d.value : 0; });
+    D.launch.done = JV_DEFAULTS.launch.done.slice(); D.company.name = JV_DEFAULTS.company.name; D.company.startDate = JV_DEFAULTS.company.startDate || jvIsoToday();
+    jvSave(); this.refresh(); return 'Dashboard reset. Day one, from zero.';
+  }
   command(t, raw) {
-    const n = D.user.name; let m;
+    let m;
     // "claude usage 40", "weekly usage at 12 percent", "fable usage 3"
     const tu = t.replace(/\b(5|five)[- ]?hours?\b/g, 'session');
     if (/\b(claude|token|tokens|usage|limit)\b/.test(tu) && (m = tu.match(/\b(?:usage|limit|tokens?|claude)\b[^\d]*?(\d{1,3})\s*(?:%|percent)?/))) {
-      const pct = Math.min(100, parseInt(m[1], 10));
-      const key = /fable/.test(tu) ? 'fable' : /week/.test(tu) ? 'weekly' : 'session';
-      const w = D.claudeUsage.windows.find((x) => x.key === key) || D.claudeUsage.windows[0];
-      w.used = pct; D.claudeUsage.syncedAt = new Date().toISOString(); jvSave(); this.refresh();
-      this.log('diagnostics', 'USAGE', w.label + ' SET TO ' + pct + '%', 'jrvs');
-      return w.label.toLowerCase().replace(' · ', ', ') + ' set to ' + pct + ' percent used, ' + (100 - pct) + ' percent left.';
+      return this.actUsage(/fable/.test(tu) ? 'fable' : /week/.test(tu) ? 'weekly' : 'session', parseInt(m[1], 10));
     }
-    if ((m = raw.match(/business (?:is called|name is|is named)\s+(.+)/i))) {
-      D.company.name = m[1].replace(/[.!?]+$/, '').trim(); jvSave(); this.refresh();
-      return 'Noted. ' + D.company.name + ' is now on the board. Let us build it, ' + n + '.';
-    }
-    if (/\b(add|new|log|got|found|another)\b.*\blead\b/.test(t)) {
-      jvMetric('leads').value++; jvSave(); this.refresh();
-      const L = jvVal('leads'); return 'Lead logged. ' + L + ' in the pipeline.' + (L === 1 ? ' The first one is always the hardest.' : '');
-    }
-    if (/\b(add|new|log|got|signed|won|landed|another)\b.*\b(customer|client)\b/.test(t)) {
-      jvMetric('customers').value++; jvSave(); this.refresh();
-      const C = jvVal('customers'); return 'Customer logged. That makes ' + C + '.' + (C === 1 ? ' Your first customer. Well done, ' + n + '.' : '');
-    }
+    if ((m = raw.match(/business (?:is called|name is|is named)\s+(.+)/i))) return this.actName(m[1]);
+    if (/\b(add|new|log|got|found|another)\b.*\blead\b/.test(t)) return this.actLeads(1);
+    if (/\b(add|new|log|got|signed|won|landed|another)\b.*\b(customer|client)\b/.test(t)) return this.actCustomers(1);
     if ((m = t.match(/\b(sale|sold|made|earned|revenue|invoice|invoiced|paid|got paid)\b[^\d]*?\$?\s?(\d[\d,]*(?:\.\d+)?)/))) {
       const amt = parseFloat(m[2].replace(/,/g, ''));
-      if (amt > 0) {
-        const first = D.objective.current === 0;
-        D.objective.current += amt; jvSave(); this.refresh();
-        this.log('telemetry', 'SALE', '+' + jvMoney(amt) + ' RECORDED', 'jrvs');
-        const c = jvCalc();
-        return 'Logged ' + jvMoney(amt) + '. ' + (first ? 'Your first revenue, ' + n + '. ' : '') + 'Total ' + jvMoney(D.objective.current) + ', ' + Math.round(c.pct) + ' percent of target.';
-      }
+      if (amt > 0) return this.actSale(amt);
     }
-    if (/\bundo\b|\bunmark\b/.test(t) && /task|that|last/.test(t)) {
-      const id = D.launch.done.pop(); jvSave(); this.refresh();
-      return id ? 'Done. I reopened the last completed task.' : 'There is nothing to undo.';
-    }
+    if (/\bundo\b|\bunmark\b/.test(t) && /task|that|last/.test(t)) return this.actUndo();
     if (/\b(task|step|it|that)\b.*\b(done|complete|completed|finished)\b|^(done|finished|completed?)\b|\bmark\b.*\bdone\b|\bcomplete (the )?(next )?(task|step)\b/.test(t)) return this.completeNext();
     if (/what('?s| is) next|next (task|step)|what do i do|where do i start/.test(t)) {
       const P = jvPlan(); return P.next[0] ? 'Your next task, in the ' + P.next[0].phase.toLowerCase() + ' phase: ' + P.next[0].text + '. Say task done when it is finished.' : 'The launch sequence is complete.';
     }
-    if (/reset (the )?(dashboard|progress|everything)/.test(t)) {
-      try { localStorage.removeItem(JV_STORE); } catch (e) {}
-      D.objective.current = JV_DEFAULTS.objective.current;
-      D.business.forEach((b) => { const d = JV_DEFAULTS.business.find((x) => x.key === b.key); b.value = d ? d.value : 0; });
-      D.launch.done = JV_DEFAULTS.launch.done.slice(); D.company.name = JV_DEFAULTS.company.name; D.company.startDate = JV_DEFAULTS.company.startDate || jvIsoToday();
-      jvSave(); this.refresh(); return 'Dashboard reset. Day one, from zero.';
-    }
+    if (/reset (the )?(dashboard|progress|everything)/.test(t)) return this.actReset();
     return null;
   }
   reply(text) {
@@ -810,9 +1008,9 @@ class Component extends DCLogic {
     }
     if (/status|system|diagnos|vital|health/.test(t)) return 'All systems nominal. Day ' + c.day + ' of building ' + jvBizSpoken() + ', phase ' + P.activeName.toLowerCase() + '.';
     if (/thank/.test(t)) return 'Always a pleasure, ' + n + '.';
-    if (/help|what can you|commands/.test(t)) return 'Say add lead, add customer, made a sale of 200, task done, what is next, how much Claude usage is left, or morning brief. You can also tell me my business is called, followed by the name.';
+    if (/help|what can you|commands/.test(t)) return 'Say add lead, add customer, made a sale of 200, task done, what is next, how much Claude usage is left, or morning brief. You can also tell me my business is called, followed by the name. Click brain and paste an Anthropic API key to let me answer anything.';
     if (/hello|hi\b|hey|jarvis|good (morning|evening|afternoon)/.test(t)) return 'At your service, ' + n + '. Shall we get to work on ' + jvBizSpoken() + '?';
-    return 'I cannot answer that yet, ' + n + '. Say help to hear the commands.';
+    return 'I cannot answer that in basic mode, ' + n + '. Click brain to connect me to Claude, or say help to hear the commands.';
   }
   recommendations() {
     const P = jvPlan(), c = jvCalc(), L = jvVal('leads'), C = jvVal('customers'), recs = [];
@@ -892,7 +1090,7 @@ class Component extends DCLogic {
     const P = jvPlan(), c = jvCalc(), n = D.user.name;
     const opener = (c.day <= 1 && P.doneN === 0) ? 'Welcome to day one of ' + jvBizSpoken() + '. We build this from the ground up.' : 'Day ' + c.day + ' of building ' + jvBizSpoken() + '.';
     const g = 'Good ' + jvPart() + ', ' + n + '. All systems online. ' + opener + ' Current phase: ' + P.activeName.toLowerCase() + '. '
-      + (P.next[0] ? 'Your next task: ' + P.next[0].text + '. ' : '') + 'Say help any time to hear what I can do.';
+      + (P.next[0] ? 'Your next task: ' + P.next[0].text + '. ' : '') + (this.brainReady() ? 'My Claude link is online. Ask me anything.' : 'Say help any time to hear what I can do.');
     this.log('telemetry', 'JRVS', 'GREETING', 'jrvs');
     this.speak(g);
   }
@@ -927,12 +1125,12 @@ class Component extends DCLogic {
         cls: isDone ? 'done' : isActive ? 'warn' : '',
       };
     });
-    const labels = { idle: 'STANDBY · CLICK ORB OR HOLD SPACE', listening: 'LISTENING', processing: 'PROCESSING', speaking: 'SPEAKING' };
+    const labels = { idle: 'STANDBY · CLICK ORB OR HOLD SPACE', listening: 'LISTENING', processing: this.brainReady() ? 'THINKING' : 'PROCESSING', speaking: 'SPEAKING' };
     return {
       modeClass: 'mode-' + m, modeLabel: labels[m], micCls: m === 'listening' ? 'hot' : '',
       showGate: this.state.gate,
       objectiveText: D.headline.replace('{business}', jvBizName().toUpperCase()),
-      pills: Object.keys(D.status).map((k) => ({ label: k, cls: D.status[k] ? '' : 'off' })),
+      pills: Object.keys(D.status).map((k) => ({ label: k, cls: D.status[k] ? '' : 'off' })).concat({ label: 'CLAUDE LINK', cls: this.brainReady() ? '' : 'off' }),
       dateStr: now.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase().replace(/,/g, ''),
       day: c.day, sessionId: this.sessionId,
       vitals, launchPct: Math.round(P.pct) + '% LAUNCHED',
@@ -954,6 +1152,10 @@ class Component extends DCLogic {
       audioLabel: D.settings.voice ? 'AUDIO ON' : 'AUDIO OFF', audioCls: D.settings.voice ? '' : 'muted', audioPressed: D.settings.voice ? 'true' : 'false',
       setRoot: this.setRoot, setClock: this.setClock, setCs: this.setCs, setOrb: this.setOrb,
       setWave: this.setWave, setCounter: this.setCounter, setInput: this.setInput, setGateBtn: this.setGateBtn,
+      inputType: this.state.keyEntry ? 'password' : 'text',
+      inputPlaceholder: this.state.keyEntry ? 'PASTE YOUR ANTHROPIC API KEY (SK-ANT-...) AND PRESS ENTER' : this.brainReady() ? 'ASK JARVIS ANYTHING · OR HOLD SPACE TO TALK' : 'TRY: ADD LEAD · TASK DONE · MADE A SALE OF 200 · HELP',
+      brainLabel: !this.brain.key ? (this.state.keyEntry ? 'CANCEL' : 'BRAIN') : this.brain.on ? 'BRAIN ON' : 'BRAIN OFF',
+      brainCls: this.state.keyEntry ? 'hot' : this.brainReady() ? '' : 'muted', brainPressed: this.brainReady() ? 'true' : 'false', onBrain: this.onBrain,
       onOrbClick: this.onOrbClick, onBrief: this.onBrief, onSubmit: this.onSubmit, onAudio: this.onAudio, onEngage: this.onEngage,
       onKeyDown: this.onKeyDown, onKeyUp: this.onKeyUp,
     };
