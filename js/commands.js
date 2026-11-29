@@ -1,0 +1,98 @@
+/* JARVIS command reader: turns everyday phrases into actions, no AI needed.
+ * parse(text) returns { action, ...details }. Unknown text returns { action: 'unknown', text }
+ * and the app asks whether to save it as a task or an idea.
+ */
+'use strict';
+
+const Commands = (() => {
+  const clean = (s) => s.replace(/^[\s:,\-–]+|[\s.!?]+$/g, '').trim();
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+  // "deep", "quick" etc. anywhere in a task sets its size; the word is removed from the title.
+  function sizeOf(text) {
+    let size = 'medium', t = text;
+    const m = t.match(/\b(quick|small|easy|5 ?min(ute)?s?|deep( work)?|big|long|hard)\b/i);
+    if (m) {
+      size = /quick|small|easy|min/i.test(m[1]) ? 'quick' : 'deep';
+      t = t.replace(m[0], '').replace(/\s{2,}/g, ' ');
+    }
+    return { size, text: t };
+  }
+  function whenOf(text) {
+    let t = text, today = false, due = null;
+    if (/\b(for |by )?today\b/i.test(t)) { today = true; t = t.replace(/\b(for |by )?today\b/i, ''); }
+    else if (/\b(for |by )?tomorrow\b/i.test(t)) { const d = new Date(); d.setDate(d.getDate() + 1); due = isoDate(d); t = t.replace(/\b(for |by )?tomorrow\b/i, ''); }
+    return { today, due, text: t };
+  }
+  const isoDate = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+  const TAGS = [
+    ['content', /\b(video|youtube|short|reel|tiktok|instagram|post|channel|content|podcast|thumbnail|script)\b/i],
+    ['app', /\b(app|website|web|site|code|feature|tool|game|bot)\b/i],
+    ['fitness', /\b(workout|training|gym|run|running|fitness|diet|protein|muscle|cardio)\b/i],
+    ['business', /\b(business|sell|sale|client|customer|money|product|brand|startup|income)\b/i],
+    ['personal', /\b(learn|read|book|travel|family|friend|home|habit|course)\b/i],
+  ];
+  const tagOf = (text) => (TAGS.find(([, re]) => re.test(text)) || ['other'])[0];
+
+  function parse(input) {
+    const raw = String(input || '').trim();
+    const t = raw.toLowerCase();
+    let m;
+    if (!raw) return { action: 'none' };
+
+    if (/^(help|commands|what can you do)\b/.test(t)) return { action: 'help' };
+
+    // ideas: "idea: ...", "new idea ...", "i have an idea ...", "what if ..."
+    if ((m = raw.match(/^(?:(?:add|save|new|an?|another)\s+)*idea\b[:\s,-]*(.*)$/i)) || (m = raw.match(/^i (?:have|got|had) an idea\b[:\s,-]*(?:about |for |to )?(.*)$/i))) {
+      const text = clean(m[1]);
+      return text ? { action: 'add-idea', text: cap(text), tag: tagOf(text) } : { action: 'ask', what: 'idea' };
+    }
+
+    // finishing: "done X", "finished X", "X is done", "I did X", "complete X"
+    if ((m = raw.match(/^(?:done|finished|completed?|did|i did|i finished|i('ve| have) (?:done|finished)|tick off|check off|mark)\s+(?:with\s+)?(.*?)(?:\s+(?:as\s+)?done)?$/i)))
+      return { action: 'done-task', query: clean(m[m.length - 1]) };
+    if ((m = raw.match(/^(.*?)\s+(?:is|are)\s+(?:done|finished|complete)$/i))) return { action: 'done-task', query: clean(m[1]) };
+
+    // deleting: "delete task X", "remove X"
+    if ((m = raw.match(/^(?:delete|remove|cancel|drop)\s+(?:the\s+)?(?:task\s+)?(.*)$/i))) return { action: 'delete-task', query: clean(m[1]) };
+
+    // tasks: "task ...", "todo ...", "add ...", "remind me to ...", "i need to ...", "i have to ..."
+    if ((m = raw.match(/^(?:add\s+(?:a\s+)?)?(?:new\s+)?(?:task|todo|to-do|to do)\b[:\s,-]*(.*)$/i))
+      || (m = raw.match(/^(?:remind me to|i need to|i have to|i must|i should|don'?t forget to|add)\s+(.*)$/i))) {
+      const w = whenOf(m[1]), s = sizeOf(w.text), title = clean(s.text);
+      return title ? { action: 'add-task', title: cap(title), size: s.size, today: w.today, due: w.due } : { action: 'ask', what: 'task' };
+    }
+
+    // questions about the lists
+    if (/\b(what('?s| is)|show|read|list)\b.*\b(today|tasks?|to ?dos?|plan)\b|^(today|tasks|my tasks)$/.test(t)) return { action: 'list-tasks' };
+    if (/\b(what('?s| is)|show|read|list|how many)\b.*\bideas?\b|^ideas$/.test(t)) return { action: 'list-ideas' };
+    if (/\b(time|what time)\b/.test(t) && t.length < 25) return { action: 'time' };
+    if (/\b(date|what day)\b/.test(t) && t.length < 25) return { action: 'date' };
+    if (/^(hi|hey|hello|yo|good (morning|afternoon|evening)|jarvis)\b/.test(t)) return { action: 'hello' };
+    if (/\b(thanks|thank you|cheers)\b/.test(t)) return { action: 'thanks' };
+    if (/^(sync|refresh)\b/.test(t)) return { action: 'sync' };
+
+    return { action: 'unknown', text: cap(clean(raw)) };
+  }
+
+  // Finds the open task that best matches what the user said ("done thumbnail" -> "Make thumbnail for video").
+  function match(query, rows, field) {
+    const words = (s) => s.toLowerCase().replace(/[^\w\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w));
+    const q = words(query);
+    if (!q.length) return null;
+    let best = null, bestScore = 0;
+    for (const r of rows) {
+      const name = r[field].toLowerCase();
+      if (name === query.toLowerCase()) return r;
+      const w = words(name);
+      const hits = q.filter((x) => w.some((y) => y === x || y.startsWith(x) || x.startsWith(y))).length;
+      const score = hits / q.length + (name.includes(query.toLowerCase()) ? 1 : 0);
+      if (score > bestScore) { best = r; bestScore = score; }
+    }
+    return bestScore >= 0.5 ? best : null;
+  }
+  const STOP = new Set(['the', 'and', 'for', 'with', 'task', 'that', 'this', 'my', 'a', 'an', 'to']);
+
+  return { parse, match, tagOf, isoDate };
+})();
