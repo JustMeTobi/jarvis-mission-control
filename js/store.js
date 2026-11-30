@@ -18,7 +18,7 @@ const Store = (() => {
   let queue = read(K_QUEUE, []);      // [{ t, id }] rows waiting to be pushed
   let cursor = read(K_CURSOR, {});    // table -> latest server updated_at pulled
   let client = null, user = null, status = 'local', lastError = '', busy = false, again = false, timer = null;
-  const subs = [];
+  const subs = [], hooks = [];
 
   const now = () => new Date().toISOString();
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -95,6 +95,7 @@ const Store = (() => {
       const c = await getClient();
       await push(c);
       await pull(c);
+      for (const f of hooks) await f(c, user);   // e.g. the QuestFit link
       setStatus('synced');
     } catch (e) {
       setStatus(navigator.onLine === false ? 'offline' : 'error', e.message || String(e));
@@ -142,6 +143,7 @@ const Store = (() => {
   return {
     list, get, create, update, remove, init, signIn, signOut, useLocal, sync,
     onChange: (f) => subs.push(f),
+    afterSync: (f) => hooks.push(f),
     info: () => ({ status, error: lastError, email: user && user.email, pending: queue.length, mode: read(K_MODE, '') }),
   };
 })();

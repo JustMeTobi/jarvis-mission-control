@@ -88,3 +88,23 @@ begin
     execute format('grant select, insert, update, delete on public.%s to authenticated', t);
   end loop;
 end $$;
+
+-- Bridge between JARVIS and QuestFit: one row per JARVIS task sent to QuestFit.
+-- JARVIS sets pending / cancel; QuestFit sets added / removed / done.
+create table public.quest_inbox (
+  task_id uuid primary key references public.tasks on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  title text not null check (char_length(title) between 1 and 200),
+  effort text not null default 'medium' check (effort in ('easy', 'medium', 'hard')),
+  day date not null,
+  state text not null default 'pending' check (state in ('pending', 'added', 'done', 'cancel', 'removed')),
+  quest_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index quest_inbox_user on public.quest_inbox (user_id, state);
+create trigger quest_inbox_touch before insert or update on public.quest_inbox for each row execute function public.jarvis_touch();
+alter table public.quest_inbox enable row level security;
+create policy "own rows" on public.quest_inbox for all to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+revoke all on public.quest_inbox from anon;
+grant select, insert, update, delete on public.quest_inbox to authenticated;

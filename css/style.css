@@ -106,6 +106,71 @@ button { cursor: pointer; }
 .btn.wide { width: 100%; margin-top: 10px; }
 .row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 
+
+/* header buttons */
+.topR { display: flex; gap: 8px; align-items: center; }
+.helpb { width: 30px; height: 30px; border: 1px solid var(--line2); background: rgba(57, 208, 255, .08); color: var(--c2); font: 700 14px Orbitron, sans-serif; }
+
+/* rows: the task name opens the edit sheet */
+button.main { border: 0; background: none; padding: 0; text-align: left; color: inherit; font: inherit; }
+.row.star { border-left-color: var(--amber); }
+.tag.q { color: #c4a6ff; border-color: rgba(196, 166, 255, .45); }
+.tag.q.on { color: #e0d2ff; background: rgba(196, 166, 255, .14); }
+.tag.okb { color: var(--ok); border-color: rgba(93, 255, 200, .4); }
+.hint { color: var(--dim); font-size: 12px; margin: 0 2px 10px; }
+.hint em, .card em, .sheet em { color: var(--c2); font-style: normal; }
+
+/* QuestFit cards */
+.qcard { display: block; width: 100%; text-align: left; margin: 0 0 4px; padding: 10px 12px; border: 1px solid rgba(196, 166, 255, .4); background: linear-gradient(90deg, rgba(120, 80, 220, .14), rgba(6, 26, 46, .7)); color: var(--text); font: inherit; }
+.qcard > b { display: block; font: 700 11px Orbitron, sans-serif; letter-spacing: .2em; color: #d9c8ff; margin-bottom: 4px; }
+.qcard > span { color: var(--dim); font-size: 13px; }
+.qtop { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 12px; letter-spacing: .12em; color: var(--dim); }
+.qtop b { font: 700 12px Orbitron, sans-serif; letter-spacing: .16em; color: #e0d2ff; margin-right: auto; }
+.qtop.big b { font-size: 15px; }
+.qline { margin: 6px 0 5px; font-size: 13px; }
+.bar { height: 6px; background: rgba(57, 208, 255, .1); border: 1px solid var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--c), var(--c2)); transition: width .4s; }
+.bar.red i { background: linear-gradient(90deg, #ff4f6b, #ff9a6b); }
+.bar.ok i { background: var(--ok); }
+.card { padding: 12px; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--line); }
+.card p { margin: 0 0 10px; font-size: 14px; }
+.card .dim, .sheet .dim { color: var(--dim); font-size: 12px; }
+.kv { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; letter-spacing: .1em; color: var(--dim); margin: 8px 0 5px; }
+.kv em { font-style: normal; color: var(--text); }
+.stats3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.stats3 small { display: block; font-size: 10px; letter-spacing: .16em; color: var(--dim); }
+.stats3 b { font: 700 16px Orbitron, sans-serif; color: var(--c2); }
+.okc { color: var(--ok) !important; }
+.bul { margin: 0 0 12px; padding-left: 18px; font-size: 14px; color: var(--text); }
+.bul li { margin-bottom: 4px; }
+.how b { font: 700 11px Orbitron, sans-serif; letter-spacing: .2em; color: var(--c2); display: block; margin-bottom: 8px; }
+.how p { font-size: 13px; color: var(--text); }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* sheets: legend, edit form, help, guide */
+.legend { border-top: 1px solid var(--line); margin: 6px 0 12px; padding-top: 8px; }
+.legend p { font-size: 12px !important; margin: 0 0 5px !important; color: var(--dim); }
+.legend b { color: var(--c2); font-weight: normal; letter-spacing: .1em; }
+.seg { display: flex; gap: 6px; }
+.seg label { flex: 1; display: block; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: block; text-align: center; padding: 10px 4px; border: 1px solid var(--line2); color: var(--dim); font-size: 11px; letter-spacing: .12em; }
+.seg input:checked + span { background: rgba(57, 208, 255, .18); color: var(--c2); border-color: var(--c); }
+.dateRow { display: flex; gap: 8px; }
+.dateRow input { flex: 1; min-width: 0; }
+.login input[type=date] { color-scheme: dark; }
+.tick { display: flex !important; grid-template-columns: none; flex-direction: row; align-items: center; gap: 10px; font-size: 13px !important; letter-spacing: 0 !important; color: var(--text) !important; }
+.tick input { width: 22px; height: 22px; accent-color: var(--amber); }
+.sheet { max-height: 86dvh; overflow-y: auto; }
+.hsec { margin: 12px 0; }
+.hsec b { display: block; font: 700 11px Orbitron, sans-serif; letter-spacing: .2em; color: var(--c2); margin-bottom: 6px; }
+.hsec p { font-size: 13px !important; margin: 0 0 6px !important; }
+.ex { display: block; width: 100%; text-align: left; margin-bottom: 5px; padding: 8px 10px; border: 1px solid var(--line); background: rgba(57, 208, 255, .06); color: var(--text); font: inherit; font-size: 14px; }
+.ex::before { content: '> '; color: var(--dim); }
+.dots { display: flex; gap: 6px; margin-bottom: 14px; }
+.dots i { width: 22px; height: 3px; background: var(--line); }
+.dots i.on { background: var(--c); }
+
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes blink { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
